@@ -252,13 +252,26 @@ async function registerGlobalCommands(client, clientId, commands, totalSubcomman
 
     const commandsToRegister = prepareCommandsForRegistration(commands);
 
+    // Discord rejects bulk updates that drop the app's Entry Point command (type 4,
+    // created when Activities are enabled), so carry existing ones through.
+    let entryPoints = [];
+    try {
+        const existing = await client.rest.get(`/applications/${clientId}/commands`);
+        entryPoints = (Array.isArray(existing) ? existing : [])
+            .filter((c) => c.type === 4)
+            .map((c) => ({ id: c.id, name: c.name, description: c.description, type: c.type, handler: c.handler }));
+    } catch (error) {
+        logger.warn('Could not fetch existing commands to preserve Entry Point command:', error.message);
+    }
+    const body = [...commandsToRegister, ...entryPoints];
+
     if (botConfig.commands?.deleteCommands) {
         logger.info('Clearing existing global commands before registration...');
-        await client.rest.put(`/applications/${clientId}/commands`, { body: [] });
+        await client.rest.put(`/applications/${clientId}/commands`, { body: entryPoints });
     }
 
     logger.info(`Registering ${commandsToRegister.length} global commands...`);
-    await client.rest.put(`/applications/${clientId}/commands`, { body: commandsToRegister });
+    await client.rest.put(`/applications/${clientId}/commands`, { body });
     logger.info(`Successfully registered ${commandsToRegister.length} global commands`);
     logger.info('Global commands may take up to an hour to appear in all servers on first deploy');
 }
