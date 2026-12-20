@@ -45,7 +45,12 @@ class TitanBot extends Client {
     this.modals = new Collection();
     this.cooldowns = new Collection();
     this.db = null;
-    this.rest = new REST({ version: '10' }).setToken(config.bot.token);
+    // Fail fast instead of silently queueing forever on Discord rate limits.
+    this.rest = new REST({ version: '10', timeout: 30000, rejectOnRateLimit: (info) => info.route.includes('/commands') })
+      .setToken(config.bot.token);
+    this.rest.on('rateLimited', (info) => {
+      logger.warn(`Discord rate limit on ${info.method} ${info.route}: retry after ${Math.ceil(info.retryAfter / 1000)}s`);
+    });
   }
 
   async start() {
@@ -326,7 +331,8 @@ class TitanBot extends Client {
     try {
       await registerSlashCommands(this, { clientId: this.config.bot.clientId });
     } catch (error) {
-      logger.error('Error registering commands:', error);
+      const retry = error?.data?.retry_after ?? (error?.timeToReset ? error.timeToReset / 1000 : null);
+      logger.error(`Error registering commands: ${error?.message || error}${retry ? ` (retry in ~${Math.ceil(retry)}s)` : ''}`);
     }
   }
 
